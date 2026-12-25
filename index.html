@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Her Garden</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05020a;
+      font-family: 'Georgia', serif;
+      color: #fff;
+    }
+    canvas { display: block; }
+
+    #caption {
+      position: fixed;
+      bottom: 8%;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: clamp(1.1rem, 3vw, 1.8rem);
+      font-style: italic;
+      letter-spacing: 0.06em;
+      color: #fff2f8;
+      text-shadow: 0 0 18px rgba(255, 130, 195, 0.85);
+      opacity: 0;
+      transition: opacity 2s ease;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #caption.show { opacity: 1; }
+
+    #replayBtn {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 15;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(15, 6, 28, 0.55);
+      color: #f3d9ff;
+      font-family: system-ui, sans-serif;
+      font-size: 0.8rem;
+      cursor: pointer;
+      opacity: 0.75;
+      transition: opacity 0.3s ease;
+      backdrop-filter: blur(6px);
+    }
+    #replayBtn:hover { opacity: 1; }
+  </style>
+</head>
+<body>
+
+  <div id="caption">every flower led me to you</div>
+  <button id="replayBtn">Replay</button>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    const PHOTO_SRC = "her.jpg";
+
+    const MAX_PETALS = 8500;
+    const BUTTERFLY_COUNT = 34;
+    const FLOWER_PALETTE = [
+      new THREE.Color('#ff4d94'),
+      new THREE.Color('#ff85b3'),
+      new THREE.Color('#ffaa44'),
+      new THREE.Color('#ffe066'),
+      new THREE.Color('#c77dff'),
+      new THREE.Color('#ff6b6b'),
+      new THREE.Color('#ffffff')
+    ];
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x05020a, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 300);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    document.body.appendChild(renderer.domElement);
+
+    function createPetalTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.35, 'rgba(255,255,255,0.85)');
+      grad.addColorStop(0.7, 'rgba(255,255,255,0.22)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(32, 32, 30, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.ellipse(32 + Math.cos(ang) * 7, 32 + Math.sin(ang) * 7, 6, 4, ang, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return new THREE.CanvasTexture(c);
+    }
+
+    function createWingTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(36, 22, 22, 14, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(32, 42, 16, 11, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      return new THREE.CanvasTexture(c);
+    }
+
+    const petalTexture = createPetalTexture();
+    const wingTexture = createWingTexture();
+
+    // Starry sky & moon
+    const starCount = 2500;
+    const starGeo = new THREE.BufferGeometry();
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      starPos[i * 3] = (Math.random() - 0.5) * 160;
+      starPos[i * 3 + 1] = (Math.random() - 0.5) * 120 + 10;
+      starPos[i * 3 + 2] = -25 - Math.random() * 80;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+      color: 0xffffff, size: 0.45, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending
+    }));
+    scene.add(stars);
+
+    const moonCanvas = document.createElement('canvas');
+    moonCanvas.width = 256; moonCanvas.height = 256;
+    const mctx = moonCanvas.getContext('2d');
+    const mgrad = mctx.createRadialGradient(128, 128, 12, 128, 128, 120);
+    mgrad.addColorStop(0, 'rgba(255, 252, 240, 1)');
+    mgrad.addColorStop(0.28, 'rgba(255, 240, 250, 0.85)');
+    mgrad.addColorStop(0.55, 'rgba(200, 160, 255, 0.22)');
+    mgrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    mctx.fillStyle = mgrad;
+    mctx.fillRect(0, 0, 256, 256);
+
+    const moon = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(moonCanvas), transparent: true, opacity: 0, blending: THREE.AdditiveBlending
+    }));
+    moon.position.set(14, 12, -32);
+    moon.scale.set(18, 18, 1);
+    scene.add(moon);
+
+    // Butterflies
+    const butterflies = [];
+    const butterflyPalette = [0xff66b2, 0x66e0ff, 0xffcc66, 0xd980ff, 0xff85a2];
+    for (let i = 0; i < BUTTERFLY_COUNT; i++) {
+      const group = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({
+        map: wingTexture,
+        color: butterflyPalette[i % butterflyPalette.length],
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      const wingGeo = new THREE.PlaneGeometry(0.55, 0.55);
+      wingGeo.translate(0.27, 0, 0);
+      const leftWing = new THREE.Mesh(wingGeo, mat);
+      const rightWing = new THREE.Mesh(wingGeo, mat);
+      rightWing.scale.x = -1;
+      group.add(leftWing, rightWing);
+      scene.add(group);
+
+      butterflies.push({
+        group, leftWing, rightWing,
+        angle: Math.random() * Math.PI * 2,
+        radius: 4 + Math.random() * 9,
+        speed: 0.35 + Math.random() * 0.55,
+        flapSpeed: 9 + Math.random() * 6,
+        yOffset: (Math.random() - 0.5) * 10,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    let petalPoints = null;
+    let particleData = null;
+    let animStartTime = null;
+    let isRunning = false;
+    let mouseX = 0, mouseY = 0;
+
+    window.addEventListener('pointermove', (e) => {
+      mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+      mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+    });
+
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function initFromImage(img) {
+      const off = document.createElement('canvas');
+      const aspect = img.width / img.height;
+      const sampleH = 125;
+      const sampleW = Math.round(sampleH * aspect);
+      off.width = sampleW;
+      off.height = sampleH;
+      const ctx = off.getContext('2d');
+      ctx.drawImage(img, 0, 0, sampleW, sampleH);
+      const imgData = ctx.getImageData(0, 0, sampleW, sampleH).data;
+
+      const pixels = [];
+      for (let y = 0; y < sampleH; y++) {
+        for (let x = 0; x < sampleW; x++) {
+          const idx = (y * sampleW + x) * 4;
+          const r = imgData[idx] / 255;
+          const g = imgData[idx + 1] / 255;
+          const b = imgData[idx + 2] / 255;
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          if (lum > 0.04) pixels.push({ x, y, r, g, b, lum });
+        }
+      }
+
+      for (let i = pixels.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [pixels[i], pixels[j]] = [pixels[j], pixels[i]];
+      }
+      const count = Math.min(pixels.length, MAX_PETALS);
+
+      const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const heartPos = new Float32Array(count * 3);
+      const heartCol = new Float32Array(count * 3);
+      const facePos = new Float32Array(count * 3);
+      const faceCol = new Float32Array(count * 3);
+      const seeds = new Float32Array(count * 3);
+
+      const portraitHeight = 14.5;
+      const portraitWidth = portraitHeight * aspect;
+      const tmpColor = new THREE.Color();
+
+      for (let i = 0; i < count; i++) {
+        const p = pixels[i];
+        const a = Math.random() * Math.PI * 2;
+        const rad = Math.sqrt(Math.random());
+        const hx = 16 * Math.pow(Math.sin(a), 3) * rad * 0.58;
+        const hz = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) * rad * 0.58;
+        const hy = -5.5 + (Math.random() - 0.5) * 1.1;
+
+        heartPos[i * 3] = hx; heartPos[i * 3 + 1] = hy; heartPos[i * 3 + 2] = hz;
+        const fc = FLOWER_PALETTE[Math.floor(Math.random() * FLOWER_PALETTE.length)];
+        heartCol[i * 3] = fc.r; heartCol[i * 3 + 1] = fc.g; heartCol[i * 3 + 2] = fc.b;
+
+        facePos[i * 3] = ((p.x / sampleW) - 0.5) * portraitWidth + (Math.random() - 0.5) * 0.1;
+        facePos[i * 3 + 1] = (0.5 - (p.y / sampleH)) * portraitHeight + 0.6 + (Math.random() - 0.5) * 0.1;
+        facePos[i * 3 + 2] = (p.lum - 0.5) * 1.4;
+
+        tmpColor.setRGB(p.r, p.g, p.b);
+        const hsl = {};
+        tmpColor.getHSL(hsl);
+        tmpColor.setHSL(hsl.h, Math.min(1, hsl.s * 1.35 + 0.08), Math.min(0.92, hsl.l * 1.08 + 0.04));
+        faceCol[i * 3] = tmpColor.r; faceCol[i * 3 + 1] = tmpColor.g; faceCol[i * 3 + 2] = tmpColor.b;
+
+        seeds[i * 3] = Math.random() * Math.PI * 2;
+        seeds[i * 3 + 1] = 2.5 + Math.random() * 9.5;
+        seeds[i * 3 + 2] = Math.random() * Math.PI * 2;
+
+        positions[i * 3] = hx; positions[i * 3 + 1] = hy; positions[i * 3 + 2] = hz;
+        colors[i * 3] = fc.r; colors[i * 3 + 1] = fc.g; colors[i * 3 + 2] = fc.b;
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      petalPoints = new THREE.Points(geo, new THREE.PointsMaterial({
+        size: 0.36, map: petalTexture, vertexColors: true, transparent: true,
+        opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending
+      }));
+      scene.add(petalPoints);
+
+      particleData = { count, heartPos, heartCol, facePos, faceCol, seeds };
+      startSequence();
+    }
+
+    function startSequence() {
+      animStartTime = performance.now();
+      isRunning = true;
+      document.getElementById('caption').classList.remove('show');
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (!isRunning || !particleData) {
+        renderer.render(scene, camera);
+        return;
+      }
+
+      const t = (now - animStartTime) / 1000;
+      const { count, heartPos, heartCol, facePos, faceCol, seeds } = particleData;
+      const posAttr = petalPoints.geometry.attributes.position;
+      const colAttr = petalPoints.geometry.attributes.color;
+      const pos = posAttr.array;
+      const col = colAttr.array;
+
+      const vortexLift = smoothstep(4.2, 7.6, t);
+      const formFace = smoothstep(7.2, 12.2, t);
+      const vortexStrength = vortexLift * (1 - formFace);
+
+      moon.material.opacity = smoothstep(4.8, 8.0, t) * 0.85;
+      stars.rotation.y = t * 0.015;
+
+      if (t > 12.6) document.getElementById('caption').classList.add('show');
+
+      if (t < 4.8) {
+        const p = t / 4.8;
+        const angle = p * Math.PI * 1.4;
+        const radius = 16 - p * 6;
+        camera.position.set(Math.sin(angle) * radius, 17 - p * 10, Math.cos(angle) * radius);
+        camera.lookAt(0, -5, 0);
+      } else {
+        const camBlend = smoothstep(4.8, 9.0, t);
+        const startX = Math.sin(Math.PI * 1.4) * 10;
+        const startY = 7;
+        const startZ = Math.cos(Math.PI * 1.4) * 10;
+        camera.position.set(
+          startX + (mouseX * 1.8 - startX) * camBlend,
+          startY + ((0.6 - mouseY * 1.2) - startY) * camBlend,
+          startZ + (19.5 - startZ) * camBlend
+        );
+        camera.lookAt(0, -5 + 5.6 * camBlend, 0);
+      }
+
+      for (let i = 0; i < count; i++) {
+        const i3 = i * 3;
+        const sAngle = seeds[i3], sRad = seeds[i3 + 1], phase = seeds[i3 + 2];
+
+        let x = heartPos[i3] + (facePos[i3] - heartPos[i3]) * formFace;
+        let y = heartPos[i3 + 1] + (facePos[i3 + 1] - heartPos[i3 + 1]) * formFace;
+        let z = heartPos[i3 + 2] + (facePos[i3 + 2] - heartPos[i3 + 2]) * formFace;
+
+        if (vortexStrength > 0.001) {
+          const swirl = sAngle + t * 2.4;
+          x += Math.cos(swirl) * sRad * vortexStrength;
+          y += (Math.sin(sAngle * 2 + t) * 3.5 + 3.0) * vortexStrength;
+          z += Math.sin(swirl) * sRad * vortexStrength;
+        }
+
+        if (formFace > 0.5) {
+          z += Math.sin(t * 1.6 + facePos[i3] * 0.45 + facePos[i3 + 1] * 0.35) * 0.16 * formFace;
+          y += Math.sin(t * 1.1 + phase) * 0.05 * formFace;
+        }
+
+        pos[i3] = x; pos[i3 + 1] = y; pos[i3 + 2] = z;
+
+        const twinkle = 0.82 + 0.18 * Math.sin(t * 3.5 + phase);
+        col[i3] = (heartCol[i3] + (faceCol[i3] - heartCol[i3]) * formFace) * twinkle;
+        col[i3 + 1] = (heartCol[i3 + 1] + (faceCol[i3 + 1] - heartCol[i3 + 1]) * formFace) * twinkle;
+        col[i3 + 2] = (heartCol[i3 + 2] + (faceCol[i3 + 2] - heartCol[i3 + 2]) * formFace) * twinkle;
+      }
+
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+
+      for (const b of butterflies) {
+        const a = b.angle + t * b.speed;
+        const r = b.radius * (1 - 0.25 * formFace);
+        const targetY = formFace < 0.5
+          ? -3.5 + Math.sin(t * 1.5 + b.phase) * 2.5 + vortexLift * 6
+          : b.yOffset + Math.sin(t * 1.2 + b.phase) * 1.5;
+
+        b.group.position.set(
+          Math.cos(a) * r,
+          targetY,
+          Math.sin(a) * r * (formFace > 0.5 ? 0.45 : 1) + (formFace > 0.5 ? 2.5 : 0)
+        );
+        b.group.rotation.y = -a;
+        b.group.rotation.z = Math.sin(t * 2 + b.phase) * 0.25;
+        const flap = Math.sin(t * b.flapSpeed + b.phase) * 0.95;
+        b.leftWing.rotation.y = flap;
+        b.rightWing.rotation.y = -flap;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+
+    const preloadedImg = new Image();
+    preloadedImg.crossOrigin = "anonymous";
+    preloadedImg.onload = () => initFromImage(preloadedImg);
+    preloadedImg.onerror = () => alert("Photo failed to load. Make sure her.jpg is in the same folder as index.html.");
+    preloadedImg.src = PHOTO_SRC;
+
+    document.getElementById('replayBtn').addEventListener('click', startSequence);
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
